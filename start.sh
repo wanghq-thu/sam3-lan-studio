@@ -5,8 +5,7 @@ set -a
 source .env
 set +a
 export CUDA_VISIBLE_DEVICES="${GPU_ID:-0}"
-if [[ -x .venv/bin/python ]]; then PY=.venv/bin/python; else PY=python; fi
-exec "$PY" - <<'PY'
+exec python - <<'PY'
 import os, socket, uvicorn
 host,port=os.environ['HOST'],int(os.environ['PORT'])
 if not 1 <= port <= 65535:

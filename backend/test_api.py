@@ -8,10 +8,27 @@ from backend.app import main
 
 
 class API(TestCase):
+    def test_warmup_before_ready(self):
+        with patch.object(main.sam3, 'load') as load, patch.object(main.sam3, 'segment', return_value={'ms': 1}) as run:
+            with TestClient(main.app) as client:
+                self.assertTrue(client.get('/api/health').json()['ready'])
+                self.assertEqual(run.call_count, 3)
+                self.assertTrue(all(call.args[0] is load.return_value for call in run.call_args_list))
+                text, point, box = [call.args[2] for call in run.call_args_list]
+                self.assertEqual(text.text, 'circle')
+                self.assertTrue(point.points)
+                self.assertIsNotNone(box.box)
+                self.assertFalse(main.images)
+
+    def test_warmup_failure_stops_startup(self):
+        with patch.object(main.sam3, 'load'), patch.object(main.sam3, 'segment', side_effect=RuntimeError('warmup')):
+            with self.assertRaisesRegex(RuntimeError, 'warmup'), TestClient(main.app):
+                self.fail('startup should fail')
+
     def test_limits(self):
         headers = {'content-type': 'application/octet-stream'}
         sample = Path('frontend/public/sample.png').read_bytes()
-        with patch.object(main.sam3, 'load', return_value=None), TestClient(main.app) as c:
+        with patch.object(main, 'load_and_warm_up', return_value=None), TestClient(main.app) as c:
             def upload(data):
                 return c.post('/api/image', content=data, headers=headers)
             self.assertEqual(upload(b'bad').status_code, 400)

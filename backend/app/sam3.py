@@ -2,40 +2,71 @@ import base64
 import io
 import os
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import torch
 from PIL import Image
+from transformers import Sam3Model, Sam3Processor, Sam3TrackerModel, Sam3TrackerProcessor
+
+
+@dataclass
+class Models:
+    detector: Sam3Model
+    detector_processor: Sam3Processor
+    tracker: Sam3TrackerModel
+    tracker_processor: Sam3TrackerProcessor
 
 
 def load():
-    from sam3.model_builder import build_sam3_image_model
-    from sam3.model.sam3_image_processor import Sam3Processor
+    path = Path(os.environ['SAM3_MODEL_DIR']).expanduser()
+    if not (path / 'config.json').is_file():
+        raise FileNotFoundError('SAM3_MODEL_DIR 应指向完整的 Transformers 模型目录，不能只放 sam3.pt')
+    if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
+        raise RuntimeError('请检查 GPU_ID、CUDA 及显卡 BF16 支持')
+    return Models(
+        Sam3Model.from_pretrained(path, local_files_only=True, use_safetensors=True).eval().cuda(),
+        Sam3Processor.from_pretrained(path, local_files_only=True),
+        Sam3TrackerModel.from_pretrained(path, local_files_only=True, use_safetensors=True).eval().cuda(),
+        Sam3TrackerProcessor.from_pretrained(path, local_files_only=True),
+    )
 
-    checkpoint = Path(os.environ['SAM3_MODEL_DIR']) / 'sam3.pt'
-    return Sam3Processor(build_sam3_image_model(
-        checkpoint_path=str(checkpoint), load_from_HF=False, enable_inst_interactivity=True
-    ))
+
+def detect(models, image, text):
+    processor = models.detector_processor
+    inputs = processor(images=image, text=text, return_tensors='pt').to('cuda')
+    output = models.detector(**inputs)
+    result = processor.post_process_instance_segmentation(
+        output, threshold=0.5, mask_threshold=0.5, target_sizes=[image.size[::-1]]
+    )[0]
+    return result['masks'], result['scores']
 
 
-def segment(processor, image, query):
-    import torch
+def track(models, image, query):
+    processor = models.tracker_processor
+    prompts = {}
+    if query.points:
+        prompts['input_points'] = [[[[x, y] for x, y, _ in query.points]]]
+        prompts['input_labels'] = [[[label for _, _, label in query.points]]]
+    if query.box:
+        prompts['input_boxes'] = [[list(query.box)]]
+    inputs = processor(images=image, **prompts, return_tensors='pt').to('cuda')
+    output = models.tracker(**inputs, multimask_output=False)
+    masks = processor.post_process_masks(output.pred_masks.float(), [image.size[::-1]])[0]
+    return masks[0], output.iou_scores[0, 0]
 
+
+def segment(models, image, query):
     torch.cuda.reset_peak_memory_stats()
     start = time.perf_counter()
     with torch.inference_mode(), torch.autocast('cuda', dtype=torch.bfloat16):
-        state = processor.set_image(image)
         if query.text:
-            result = processor.set_text_prompt(prompt=query.text, state=state)
-            scores = result['scores'].flatten().float().cpu().numpy()
-            masks = result['masks'][:, 0].cpu().numpy()
+            masks, scores = detect(models, image, query.text)
         else:
-            points = np.asarray(query.points, dtype=np.float32) if query.points else None
-            masks, scores, _ = processor.model.predict_inst(
-                state, point_coords=points[:, :2] if points is not None else None,
-                point_labels=points[:, 2].astype(np.int32) if points is not None else None,
-                box=np.asarray(query.box, dtype=np.float32) if query.box else None,
-                multimask_output=False)
+            masks, scores = track(models, image, query)
+        scores = scores.float().cpu().numpy()
+        masks = masks.bool().cpu().numpy()
     torch.cuda.synchronize()
     elapsed = round((time.perf_counter() - start) * 1000)
     items = []
@@ -43,7 +74,7 @@ def segment(processor, image, query):
         if not masks[i].any():
             continue
         buf = io.BytesIO()
-        mask = Image.fromarray((masks[i] > 0).astype(np.uint8) * 255)
+        mask = Image.fromarray(masks[i].astype(np.uint8) * 255)
         mask.putalpha(mask.copy())
         mask.save(buf, 'PNG')
         items.append(dict(score=round(float(scores[i]), 3), png=base64.b64encode(buf.getvalue()).decode()))

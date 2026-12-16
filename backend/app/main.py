@@ -32,9 +32,20 @@ async def cleanup():
         expire()
 
 
+def load_and_warm_up():
+    models = sam3.load()
+    with Image.open(Path(__file__).resolve().parents[2] / 'frontend/dist/sample.png') as sample:
+        image = sample.convert('RGB')
+    prompts = [Prompt(text='circle'), Prompt(points=[(160, 230, 1)]), Prompt(box=(360, 120, 580, 350))]
+    for i, prompt in enumerate(prompts, 1):
+        result = sam3.segment(models, image, prompt)
+        print(f"SAM 3 Transformers 预热 {i}/3：{result['ms']} ms", flush=True)
+    return models
+
+
 @asynccontextmanager
 async def lifespan(app):
-    app.state.model = await asyncio.to_thread(sam3.load)
+    app.state.model = await asyncio.to_thread(load_and_warm_up)
     task = asyncio.create_task(cleanup())
     try:
         yield
