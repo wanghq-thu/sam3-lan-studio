@@ -1,6 +1,7 @@
 import base64
 import io
 import os
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,16 +20,31 @@ class Models:
     tracker_processor: Sam3TrackerProcessor
 
 
+def inference_dtype():
+    mode = os.getenv('SAM3_DTYPE', 'auto').strip().lower()
+    if mode not in ('auto', 'bf16', 'fp32'):
+        raise ValueError('SAM3_DTYPE 仅支持 auto、bf16 或 fp32')
+    if not torch.cuda.is_available():
+        raise RuntimeError('未找到可用的 NVIDIA GPU，请检查 GPU_ID、CUDA 和驱动')
+    if mode == 'fp32':
+        return torch.float32
+    if torch.cuda.is_bf16_supported(including_emulation=False):
+        return torch.bfloat16
+    if mode == 'bf16':
+        raise RuntimeError('当前 GPU 不原生支持 BF16，请设置 SAM3_DTYPE=auto 或 fp32')
+    return torch.float32
+
+
 def load():
     path = Path(os.environ['SAM3_MODEL_DIR']).expanduser()
     if not (path / 'config.json').is_file():
         raise FileNotFoundError('SAM3_MODEL_DIR 应指向完整的 Transformers 模型目录，不能只放 sam3.pt')
-    if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
-        raise RuntimeError('请检查 GPU_ID、CUDA 及显卡 BF16 支持')
+    dtype = inference_dtype()
+    print(f'SAM 3 推理精度：{dtype}', file=sys.stderr, flush=True)
     return Models(
-        Sam3Model.from_pretrained(path, local_files_only=True, use_safetensors=True).eval().cuda(),
+        Sam3Model.from_pretrained(path, dtype=dtype, local_files_only=True, use_safetensors=True).eval().cuda(),
         Sam3Processor.from_pretrained(path, local_files_only=True),
-        Sam3TrackerModel.from_pretrained(path, local_files_only=True, use_safetensors=True).eval().cuda(),
+        Sam3TrackerModel.from_pretrained(path, dtype=dtype, local_files_only=True, use_safetensors=True).eval().cuda(),
         Sam3TrackerProcessor.from_pretrained(path, local_files_only=True),
     )
 
@@ -60,7 +76,9 @@ def track(models, image, query):
 def segment(models, image, query):
     torch.cuda.reset_peak_memory_stats()
     start = time.perf_counter()
-    with torch.inference_mode(), torch.autocast('cuda', dtype=torch.bfloat16):
+    with torch.inference_mode(), torch.autocast(
+        'cuda', dtype=torch.bfloat16, enabled=models.detector.dtype == torch.bfloat16
+    ):
         if query.text:
             masks, scores = detect(models, image, query.text)
         else:

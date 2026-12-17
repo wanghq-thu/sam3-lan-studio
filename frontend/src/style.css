@@ -214,6 +214,40 @@ label {
   margin: 12px 0 8px;
   font-weight: 500;
 }
+main[hidden] {
+  display: none;
+}
+.media-picker.tabs {
+  margin: 0 0 0 20px;
+  font-size: 14px;
+}
+.media-picker button {
+  padding: 6px 14px;
+}
+.stage video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #111827;
+}
+progress {
+  width: 100%;
+  accent-color: #225df3;
+}
+@media (max-width: 620px) {
+  header {
+    flex-wrap: wrap;
+    height: auto !important;
+    padding: 10px 12px;
+    row-gap: 10px;
+  }
+  .media-picker.tabs {
+    order: 3;
+    width: 100%;
+    margin: 0;
+  }
+}
+#video-prompt,
 #prompt {
   border: 1px solid #d3dceb;
   border-radius: 8px;

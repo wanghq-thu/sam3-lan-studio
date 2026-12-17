@@ -25,6 +25,7 @@ import {
   type Item,
   type Box,
 } from "./ImageCanvas";
+import { VideoStudio } from "./VideoStudio";
 import "./style.css";
 
 async function request(path: string, options?: RequestInit) {
@@ -38,6 +39,7 @@ async function request(path: string, options?: RequestInit) {
   return response.json();
 }
 function App() {
+  const [video, setVideo] = useState(false);
   const [photo, show] = useState<Photo>(),
     [mode, switchMode] = useState(0),
     [text, type] = useState(""),
@@ -133,12 +135,20 @@ function App() {
       <header>
         <Scan size={30} color="#275ef2" />
         <strong>SAM 3</strong> LAN Studio{" "}
+        <div className="tabs media-picker">
+          <button aria-pressed={!video} onClick={() => setVideo(false)}>
+            图片分割
+          </button>
+          <button aria-pressed={video} onClick={() => setVideo(true)}>
+            视频跟踪
+          </button>
+        </div>
         <span className="status">
           <i className={ready ? "on" : ""} />
           {ready ? "模型在线" : "连接中或离线"}
         </span>
       </header>
-      <main>
+      <main hidden={video}>
         <section>
           <nav>
             <b>{photo?.name || "图像画布"}</b>
@@ -443,6 +453,9 @@ function App() {
             导出透明 PNG
           </button>
         </aside>
+      </main>
+      <main hidden={!video}>
+        <VideoStudio active={video} />
       </main>
     </>
   );

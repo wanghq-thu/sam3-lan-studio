@@ -1,30 +1,85 @@
 # SAM 3 LAN Studio
 
-在 Linux GPU 服务器上运行 SAM 3，用局域网浏览器选图、拖放、文字分割、正负点选和框选，导出原尺寸透明 PNG。非 Meta 官方项目。它按提示分割目标，不会自动列出图中所有类别。
+**English** | [简体中文](README.zh-CN.md)
 
-![用文字分别选中托盘和按钮帽，再框选完整组件并导出透明 PNG](examples/demo.gif)
+**SAM 3 LAN Studio** is a browser-based workspace for image segmentation and video tracking powered by Meta’s Segment Anything Model 3 (SAM 3).
 
-动图末尾的棋盘格展示了导出 PNG 的局部透明效果。[查看静态截图](examples/button-preview.png)
+**LAN** stands for **Local Area Network**. Run the model on one server with an NVIDIA GPU. Other computers on the same network only need a browser. Python, CUDA, and the model weights stay on the server.
 
-[实拍原图](examples/tray.jpg) 中有两个红色物体。输入 `red plastic tray` 可选中左侧托盘；输入 `red button` 选中右侧按钮帽。要保留底座，请把整个组件框进去。
+**Recommended: GeForce RTX 30 series or newer with at least 8 GB of VRAM.** The server selects BF16 or FP32 automatically. For FP32 video tracking, plan for at least 12 GB.
 
-| 文字：`red button` | 框选：包含底座 |
+In a browser, drop in an image and use text, positive and negative points, or a box to export a full-resolution transparent PNG. For short videos, describe what to track and export an MP4 with masks, bounding boxes, and object IDs.
+
+This is an unofficial project, not affiliated with Meta. SAM 3 responds to prompts rather than listing every object category automatically.
+
+### Example 1: Tracking two moving circles
+
+We used a script to create the [two-circle video](frontend/public/circles.mp4). Enter `circle` to have SAM 3 detect and track both circles. Watch how each circle keeps its ID as it moves.
+
+![SAM 3 marks each moving circle with a distinct mask color, bounding box, and ID](examples/video-tracking.gif)
+
+Left: original video. Right: actual SAM 3 tracking output.
+
+### Example 2: Tracking two bottles in handheld footage
+
+We filmed this clip with a phone. With the prompt `bottle`, SAM 3 detects and tracks both bottles. As the camera angle and distance change, the masks and boxes adjust while each bottle keeps its ID.
+
+![Masks and bounding boxes follow the bottles and change size as the camera moves](examples/bottle-tracking.gif)
+
+Left: original video. Right: actual SAM 3 tracking output.
+
+### Image segmentation · Text vs. box prompts
+
+![Select the tray and button cap with text, then draw a box around the entire assembly and export a transparent PNG](examples/demo.gif)
+
+The checkerboard at the end highlights transparency in a cropped view of the exported PNG. [View a still image](examples/button-preview.png).
+
+The [original photo](examples/tray.jpg) contains two red objects. Use `red plastic tray` for the tray on the left or `red button` for the cap on the right. To include the base, draw a box around the entire assembly.
+
+| Text: `red button` | Box: include the base |
 |---|---|
-| ![按钮帽](examples/button-detail.png) | ![完整组件](examples/box-detail.png) |
+| ![Button cap](examples/button-detail.png) | ![Complete assembly](examples/box-detail.png) |
 
-[内置示例](frontend/public/sample.png) · [多目标分割](examples/result.png) · [透明 PNG](examples/cutout.png)
+[Built-in sample](frontend/public/sample.png) · [Multiple instances](examples/result.png) · [Transparent PNG](examples/cutout.png)
 
-## 安装：一个 Conda 环境
+## GPU requirements and automatic precision
 
-服务端使用 Hugging Face Transformers，文字走 `Sam3Model`，点选和框选走 `Sam3TrackerModel`。两个模型从同一个本地快照加载，常驻单卡。无需安装 Meta 源码包，也无需额外创建 venv。安装环境和 PyTorch 的步骤参考 [Meta SAM 3 官方 GitHub](https://github.com/facebookresearch/sam3#installation)，模型调用参考 [SAM 3](https://huggingface.co/docs/transformers/model_doc/sam3) 和 [SAM 3 Tracker](https://huggingface.co/docs/transformers/model_doc/sam3_tracker)。
+Set `SAM3_DTYPE` in `.env` and restart. Images and video share the same setting. Check the startup log for `torch.bfloat16` or `torch.float32`.
 
-### 1. 环境和依赖
+- `auto` (default, including when omitted): load BF16 weights and use BF16 autocast if the selected CUDA GPU supports BF16 natively. Otherwise use FP32 without autocast.
+- `bf16`: require native BF16. Startup stops with an explanation if unavailable.
+- `fp32`: use FP32 even on BF16-capable GPUs. This needs more VRAM and does not enable CPU inference.
 
-需要 Linux、支持 BF16 的 NVIDIA GPU 和兼容驱动，构建前端需要 Node.js 22.12+ 与 npm。浏览器端无需安装依赖。实测 RTX 4090、驱动 570.133.20、Python 3.12、PyTorch 2.10.0+cu128、torchvision 0.25.0、Transformers 5.23.0。
+### VRAM and video tracking tests
 
-**已有官方 `sam3` 环境**：只需 `conda activate sam3`，跳过下面的环境创建和 PyTorch 安装。原来安装的 `sam3` 源码包可以保留。启动脚本只使用当前激活的 `python`，不再查找项目的 `.venv`。
+SAM 3 processed 18 frames from the 3-second two-circle video and 79 frames from the 13.2-second portrait MOV. The handheld GIF shows a 4-second excerpt starting at 6.5 seconds, with the same crop on both sides and no audio or source metadata.
 
-**首次安装**：下面是官方 CUDA 12.8 示例，其他驱动环境请按官方兼容性说明选择 PyTorch。
+| Precision | Images only | + Two circles | + Handheld video |
+|---|---:|---:|---:|
+| BF16 | 3.70 GiB | 5.27 GiB | 5.92 GiB |
+| FP32 | 6.37 GiB | 9.69 GiB | 10.43 GiB |
+
+Each row used a fresh process on one RTX 4090. We tested the tray photo, then two circles (18 frames), then the handheld clip (79 frames), keeping the models loaded. The columns show total process VRAM from `nvidia-smi` after each stage, not incremental costs, peaks, or minimum requirements. The BF16 run passed with a 7 GiB PyTorch allocator limit, not on a physical 8 GB card. Larger inputs or more objects may need more VRAM.
+
+Both modes returned two IDs in every frame of both videos. On the handheld clip, the mean per-frame intersection over union (IoU) of the combined masks between modes was 99.51%. This measures agreement, not accuracy against ground truth.
+
+## Installation with one Conda environment
+
+The server uses Hugging Face Transformers. `Sam3Model` handles text prompts for images, and `Sam3TrackerModel` handles points and boxes. For video, `Sam3VideoModel` and `Sam3VideoProcessor` update object state in a single session across frames rather than segmenting each frame independently.
+
+All three paths use the same local checkpoint, the GPU selected by `GPU_ID`, and one inference queue. The image models warm up at startup. The video model loads on the first tracking request and stays in GPU memory, increasing VRAM usage.
+
+You don't need to install Meta's source package or create a separate virtual environment. See [Meta's installation guide](https://github.com/facebookresearch/sam3#installation) for the environment and PyTorch setup, and the Transformers documentation for [SAM 3](https://huggingface.co/docs/transformers/model_doc/sam3) and [SAM 3 Tracker](https://huggingface.co/docs/transformers/model_doc/sam3_tracker).
+
+### 1. Environment and dependencies
+
+The server needs Linux, a CUDA-capable NVIDIA GPU, and a driver and PyTorch build that support its architecture. Building the frontend requires Node.js 22.12+ and npm. Client machines only need a browser.
+
+Tested with an RTX 4090, driver 570.133.20, Python 3.12, PyTorch 2.10.0+cu128, torchvision 0.25.0, and Transformers 5.23.0.
+
+**Already have a working `sam3` Conda environment?** Run `conda activate sam3` and skip the environment creation and PyTorch installation below. You can keep Meta's `sam3` package installed. The startup script uses the active `python`, not a project-local `.venv`.
+
+**New installation:** This example targets CUDA 12.8. Choose a compatible PyTorch build if your driver requires a different version.
 
 ```bash
 conda create -n sam3 python=3.12 -y
@@ -32,43 +87,50 @@ conda activate sam3
 python -m pip install torch==2.10.0 torchvision==0.25.0 --index-url https://download.pytorch.org/whl/cu128
 ```
 
-两种情况接下来相同。还没有工作台源码时，先克隆并进入仓库：
+For either setup, clone the repository if you don't already have it:
 
 ```bash
 git clone https://github.com/wanghq-thu/sam3-lan-studio.git
 cd sam3-lan-studio
 ```
 
-在工作台根目录安装补充依赖，包括 Transformers、safetensors、Pillow、NumPy、FastAPI、Uvicorn 和接口测试使用的 httpx：
+From the repository root, install Transformers, safetensors, Pillow, NumPy, FastAPI, Uvicorn, and httpx for API tests:
 
 ```bash
 python -m pip install -r requirements.txt
-python -c 'import sys, torch, transformers; print(sys.executable, transformers.__version__, torch.cuda.is_available(), torch.cuda.is_bf16_supported())'
+python -c 'import sys, torch, transformers; print(sys.executable, transformers.__version__, torch.cuda.is_available(), torch.cuda.is_bf16_supported(including_emulation=False))'
 ```
 
-后两项应为 `True`。已在现有 Conda 环境验证，未在全新机器上重新安装。
+The last two values refer to the current CUDA device. CUDA availability must be `True`. If native BF16 support is `False`, `auto` uses FP32. Older GPUs were not tested directly. These steps were verified in an existing Conda environment, not on a clean machine.
 
-### 2. 模型下载（二选一）
+Video tracking also requires `ffmpeg` with the `libx264` encoder on the server. On Ubuntu or Debian, install and check it as follows. If FFmpeg is already installed, just run the check. Skip this step for image-only use.
 
-先按模型页面要求申请访问并接受许可。已经有完整快照就直接使用，不必下载第二份。需要 `model.safetensors`、`config.json`、`processor_config.json` 和分词器文件（如 `tokenizer.json`、`tokenizer_config.json`、`merges.txt`、`vocab.json`）。**只放 `sam3.pt` 不能启动**。服务只读取本地文件，不自动从网络获取模型。
+```bash
+sudo apt install ffmpeg
+ffmpeg -hide_banner -encoders | grep libx264
+```
 
-**[Hugging Face · facebook/sam3](https://huggingface.co/facebook/sam3)**：获批后登录，按提示输入有读取权限的令牌。`hf` 随本版本 Transformers 的依赖安装。
+### 2. Download the model from one source
+
+Request access and accept the license as required by the model provider. If you have a complete snapshot, reuse it. You need `model.safetensors`, `config.json`, `processor_config.json`, and tokenizer files such as `tokenizer.json`, `tokenizer_config.json`, `merges.txt`, and `vocab.json`. **The server cannot start with `sam3.pt` alone.** It loads local files only and does not download missing weights at runtime.
+
+**[Hugging Face · facebook/sam3](https://huggingface.co/facebook/sam3)** — Once approved, sign in with a read token when prompted. The dependencies for this version of Transformers include the `hf` CLI.
 
 ```bash
 hf auth login
 hf download facebook/sam3 --exclude 'sam3.pt' --local-dir "$HOME/models/facebook/sam3"
 ```
 
-**[ModelScope · facebook/sam3](https://www.modelscope.cn/models/facebook/sam3)**：在同一个 Conda 环境中安装可选下载工具，也可以从模型页面下载对应文件。
+**[ModelScope · facebook/sam3](https://www.modelscope.cn/models/facebook/sam3)** — Install the optional downloader in the same Conda environment, or download the files manually from the model page.
 
 ```bash
 python -m pip install modelscope
 python -c 'from pathlib import Path; from modelscope.hub.snapshot_download import snapshot_download; snapshot_download("facebook/sam3", local_dir=str(Path.home()/"models/facebook/sam3"), ignore_file_pattern=["sam3.pt"])'
 ```
 
-权重和代码遵循各自上游许可。本仓库不含模型权重。不要将访问令牌或模型文件提交到 Git。
+The upstream code and weights are subject to their respective licenses. This repository does not include model weights. Keep tokens and model files out of Git.
 
-### 3. 构建和启动
+### 3. Build and start the server
 
 ```bash
 npm --prefix frontend ci
@@ -76,42 +138,72 @@ npm --prefix frontend run build
 cp -n .env.example .env
 ```
 
-编辑 `.env`（由 Bash 读取，只使用可信内容）：
+Edit `.env`. Bash sources this file, so use only trusted content.
 
 ```dotenv
-HOST=127.0.0.1
+HOST=0.0.0.0
 PORT=8000
 GPU_ID=0
+SAM3_DTYPE=auto
 SAM3_MODEL_DIR="$HOME/models/facebook/sam3"
 ```
 
-`SAM3_MODEL_DIR` 填包含 `config.json` 和 `model.safetensors` 的目录。`HOST` 默认仅本机，局域网共享时改为服务器内网 IP；只允许受信任网段访问。`GPU_ID` 对应物理卡编号。执行：
+Set `SAM3_MODEL_DIR` to the directory containing `config.json` and `model.safetensors`. `GPU_ID` selects the physical GPU.
+
+**Trusted LAN only:** `HOST=0.0.0.0` listens on all IPv4 interfaces. It is not a browser address. There is no login or HTTPS. Restrict access to trusted networks or set `HOST=127.0.0.1` for local use only. `cp -n` preserves existing `.env` files; edit yours and restart to change the binding.
+
+Start the server:
 
 ```bash
 bash start.sh
 ```
 
-启动时使用内置示例依次预热文字、点选、框选，三次都成功后才接受请求。等待 `Application startup complete`，打开 `http://服务器内网IP:端口/`。`/api/health` 应返回 `ready: true`。Ctrl+C 停止。端口被占用时换一个未使用的 `PORT` 再启动，无需重建前端。前端可在另一台有合适 Node 的机器构建，把 `frontend/dist` 同步到服务器相同位置即可。
+The server runs text, point, and box prompts on the built-in sample before accepting requests. Once you see `Application startup complete`, open the address that matches your configuration:
 
-## 使用和验证
+- **Local access:** With the default settings, open `http://127.0.0.1:8000/` on the server itself.
+- **LAN example:** With the default settings, if the GPU server's private IP is `192.168.1.100`, open `http://192.168.1.100:8000/` on another computer on the same LAN. Replace the example IP with your server's actual private IP.
 
-1. 点击“试用示例图片”，保留 `circle`，点击“开始分割”。可切换两个实例，调整遮罩强度或导出全部目标。`elephant` 用于试验未匹配提示。
-2. 选择或拖入自己的静态 JPEG、PNG、WebP。限制 12 MiB、1200 万像素、长边 8192 像素。文字建议用英语，如 `car`。最多返回得分最高的 20 个实例。
-3. 点选模式在目标内加正点、背景加负点，或拖框圈住目标后分割。点和框可组合，切回文字会清空图形提示。导出保留原图尺寸，不包含标记和预览色。
-4. 构建前端后，用 `python -m unittest backend.test_api` 检查接口边界。再从另一台电脑访问并实测 GPU 推理。
+To check readiness in the LAN example, open `http://192.168.1.100:8000/api/health`. The response should include `"ready": true`.
 
-## 性能复测
+Press Ctrl+C to stop the server.
 
-同一张 2000 × 1500 的托盘照片，在一张 RTX 4090 上启动 6 个独立进程，逐个运行，轮换先测的目标。每轮记录首次推理，随后额外预热 4 次，再连续和交替各测 20 次。共 270 次，稳定统计只取其中 240 次。这里刻意绕过服务启动预热，以测量冷启动影响。
+If the port is busy, change `PORT` and restart without rebuilding. You can also build the frontend on another machine with a suitable Node.js version and copy `frontend/dist` to the same location on the server.
 
-| 文字提示 | 前景像素 | 首次均值（各 3 次） | 稳定均值（各 120 次） | 中位数 | P95 |
+## Usage and verification
+
+The web interface is in Simplified Chinese. The instructions below include the on-screen button labels.
+
+### Image segmentation
+
+1. Click **试用示例图片** (Try sample image), keep `circle`, and click **开始分割** (Segment). Switch between the two instances, adjust mask opacity, or export both. Try `elephant` to check the no-match message.
+2. Select or drop a static JPEG, PNG, or WebP image. Limits: 12 MiB, 12 million pixels, and 8,192 pixels on the longest side. English prompts such as `car` are recommended. The server returns up to 20 top-scoring instances.
+3. In **点选** (Points), add positive points on the object and negative points on the background. In **框选** (Box), drag around the object. You can combine points and a box. Switching back to **文字** (Text) clears visual prompts. The PNG preserves the original dimensions without prompt markers or preview colors.
+4. After building the frontend, run `python -m unittest backend.test_api` to check API limits. Then test GPU inference from another computer on the LAN.
+
+### Video tracking
+
+1. Select **视频跟踪** (Video tracking), click **试用双目标示例** (Try two-object sample), keep `circle`, and click **开始跟踪** (Start tracking). Alternatively, drop an MP4 or MOV file (0.5–20 seconds recommended, 50 MiB maximum) and describe the target in English, for example `car`. Video currently accepts text prompts only. Points and boxes are available for images.
+2. Watch the frame counter and the IDs seen so far. The model tracks up to six objects at a time. Occlusion or re-entry can change IDs, so the cumulative count may exceed the number of visible objects. If you cancel, the current frame may finish first.
+3. Switch between **原片** (Original) and **跟踪结果** (Tracking result), then click **导出跟踪 MP4** (Export tracked MP4). The output is silent H.264 video at 6 fps, up to 120 frames and 960 pixels on the longest side. If your browser cannot preview a MOV file, you can still submit it as long as the server can decode it.
+
+The browser sends the video to the current server only when you start tracking. The server removes the temporary input and intermediate frames when the job ends. After downloading the result, the browser requests deletion of the server copy. Unclaimed results expire after about 10 minutes. Long video jobs can delay image requests.
+
+## Historical image benchmarks
+
+The table and CSV below used FP32 weights with BF16 autocast before automatic precision selection. Running the same procedure now uses `SAM3_DTYPE` from `.env`, so timings and memory use may differ.
+
+We ran six independent processes one at a time on a single RTX 4090, using the same 2000 × 1500 tray photo and alternating which target went first. Each run recorded one cold inference, four additional warm-ups, 20 grouped calls, and 20 alternating calls. Of 270 calls, 240 contributed to steady-state statistics. The benchmark bypasses server warm-up to isolate the cold-start cost.
+
+| Text prompt | Foreground pixels | Cold mean (3 each) | Steady mean (120 each) | Median | P95 |
 |---|---:|---:|---:|---:|---:|
 | red plastic tray | 1,067,489 | 493 ms | 104.77 ms | 105 ms | 107 ms |
 | red button | 16,344 | 503.67 ms | 104.42 ms | 104 ms | 107 ms |
 
-前景面积相差约 65 倍，稳定均值只差 0.35 ms。首次推理额外耗时与谁先执行有关，不能据此推断不同输入分辨率的性能。计时含预处理、推理、掩膜恢复和回传 CPU，不含加载权重、PNG 编码或网络。PyTorch 峰值已分配显存为 6997 MiB，并非显卡总占用或最低配置。旧版 Meta 原生接口的约 86 ms 中位数不适用于当前后端。
+The tray covered about 65 times as many pixels as the button, yet their steady-state means differed by only 0.35 ms. Whichever prompt ran first incurred the cold-start cost. This comparison does not predict performance at different input resolutions.
 
-[原始数据](benchmarks/transformers.csv)：T 为托盘，B 为按钮，`ms` 为推理耗时，`with_encoding_ms` 另含掩膜编码。可在已配置 `.env` 的项目根目录复测，注意另启进程需要额外显存：
+Timings include preprocessing, inference, mask restoration, and transfer to the CPU. They exclude weight loading, PNG encoding, and network time. Peak memory allocated by PyTorch was 6,997 MiB for this image benchmark, not total GPU usage or a minimum VRAM requirement. The roughly 86 ms median from the previous native Meta implementation does not apply to this backend.
+
+In the [raw data](benchmarks/transformers.csv), T denotes the tray and B the button. `ms` measures inference, while `with_encoding_ms` also includes mask encoding. To reproduce the benchmark, configure `.env` and run the following from the repository root. A separate process needs additional GPU memory.
 
 ```bash
 (
@@ -122,8 +214,10 @@ bash start.sh
 ) > outputs-local.csv
 ```
 
-## 运行边界
+## Operating limits and troubleshooting
 
-FastAPI 单进程提供静态资源和 API。图片发送到当前服务器，按随机令牌隔离，仅在内存缓存，最多 12 张；上传或最后一次分割后约 10 分钟过期，移除可提前释放。推理串行执行，含执行中最多 4 个请求。不要开多个 worker。显存不足时用 `nvidia-smi` 检查空闲卡，切换 `GPU_ID` 或缩小图片重试。
+A single FastAPI process serves the frontend and API. Images go to the current server and are isolated by random tokens. The server caches up to 12 images in memory, expiring them about 10 minutes after upload or the last segmentation request. Remove an image to release it sooner.
 
-无登录和 HTTPS，不要暴露到公网。局域网访问失败时先检查 HOST、端口、网络隔离和防火墙规则。找不到静态目录时先完成前端构建；无法导入 `Sam3TrackerModel` 时检查 `which python` 和 `python -m pip show transformers`，确认项目依赖安装在已激活的 `sam3` 环境中。
+Inference runs serially, with up to four requests including the active one. **Do not start multiple workers.** If GPU memory runs low, check `nvidia-smi`, select a free GPU with `GPU_ID`, or try a smaller image.
+
+**Use only on a trusted LAN.** The app has no authentication or HTTPS. Do not expose it to the public internet. For connection failures, check `HOST`, the port, network isolation, and firewall rules. If the static directory is missing, build the frontend first. If `Sam3TrackerModel` fails to import, run `which python` and `python -m pip show transformers` to verify that the dependencies are installed in the active `sam3` environment.

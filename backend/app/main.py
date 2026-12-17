@@ -11,8 +11,14 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import sam3
+import logging
+import subprocess
+from tempfile import TemporaryDirectory
+from fastapi.responses import Response
+from starlette.background import BackgroundTask
+from . import sam3, video
 
+jobs = {}
 images = {}
 slots = asyncio.Semaphore(1)
 pending = 0
@@ -21,6 +27,9 @@ MAX_BYTES = 12 * 1024**2
 
 
 def expire():
+    for key, job in list(jobs.items()):
+        if time.monotonic() >= job.expires:
+            jobs.pop(key)
     for key, (_, deadline) in list(images.items()):
         if time.monotonic() >= deadline:
             images.pop(key)
@@ -129,6 +138,89 @@ async def predict(q: Prompt, x_image: str = Header()):
             return await asyncio.to_thread(sam3.segment, app.state.model, image, q)
     finally:
         pending -= 1
+
+
+async def process_video(job, temp, prompt):
+    global pending
+    try:
+        with temp as folder:
+            async with slots:
+                if not job.cancel.is_set():
+                    await asyncio.to_thread(video.render, Path(folder), prompt, job)
+    except ValueError as exc:
+        job.progress = {'error': str(exc)}
+    except FileNotFoundError:
+        job.progress = {'error': '请确认服务器安装了 FFmpeg 和完整视频模型'}
+    except subprocess.SubprocessError:
+        job.progress = {'error': '视频处理失败，请检查 MP4/MOV 格式及服务器 FFmpeg 编码支持'}
+    except Exception:
+        logging.exception('视频跟踪失败')
+        job.progress = {'error': '跟踪失败，请检查显存和模型，或缩短片段'}
+    finally:
+        pending -= 1
+        job.expires = time.monotonic() + TTL
+
+
+@app.post('/api/video')
+async def start_video(request: Request, prompt: str):
+    global pending
+    if request.headers.get('content-type') != 'application/octet-stream':
+        raise HTTPException(415, '请通过工作台上传')
+    if not 1 <= len(prompt.strip()) <= 100:
+        raise HTTPException(400, '请输入 1 至 100 字的目标描述')
+    expire()
+    if pending >= 4 or len(jobs) >= 8:
+        raise HTTPException(429, '队列或视频缓存已满，请稍后重试')
+    if getattr(app.state, 'model', None) is None:
+        raise HTTPException(503, '模型尚未就绪')
+    temp = TemporaryDirectory()
+    pending += 1
+    try:
+        with (Path(temp.name) / 'input.mp4').open('wb') as file:
+            async with asyncio.timeout(90):
+                async for chunk in request.stream():
+                    if file.tell() + len(chunk) > video.MAX_BYTES:
+                        raise HTTPException(413, '视频不能超过 50 MB')
+                    file.write(chunk)
+            if not file.tell():
+                raise HTTPException(400, '视频为空')
+    except BaseException as exc:
+        pending -= 1
+        temp.cleanup()
+        if isinstance(exc, TimeoutError):
+            raise HTTPException(408, '视频上传超时')
+        raise
+    token = secrets.token_urlsafe(32)
+    job = jobs[token] = video.Job()
+    return Response(token, status_code=202, background=BackgroundTask(process_video, job, temp, prompt.strip()))
+
+
+def find_job(token):
+    expire()
+    if token not in jobs:
+        raise HTTPException(410, '视频任务已失效，请重新跟踪')
+    return jobs[token]
+
+
+@app.get('/api/video')
+async def progress(x_video: str = Header()):
+    return find_job(x_video).progress
+
+
+@app.get('/api/video/result')
+async def result_video(x_video: str = Header()):
+    data = find_job(x_video).result
+    if data is None:
+        raise HTTPException(409, '视频尚未生成')
+    return Response(data, media_type='video/mp4', headers={'Cache-Control': 'no-store'})
+
+
+@app.delete('/api/video')
+async def cancel_video(x_video: str = Header()):
+    job = jobs.pop(x_video, None)
+    if job:
+        job.cancel.set()
+    return {'ok': True}
 
 
 app.mount('/', StaticFiles(directory=Path(__file__).resolve().parents[2] / 'frontend/dist', html=True))
