@@ -10,6 +10,26 @@
 
 用浏览器拖入图片，按文字、正负点或框选分割，导出原尺寸透明 PNG；也可以拖入短视频，用文字指定目标，导出带遮罩、检测框和编号的 MP4。非 Meta 官方项目，不会自动列出所有类别。
 
+## 工作台概览
+
+工作台默认打开**图片分割**。点击顶部的**视频跟踪**即可切换模式，无需另开页面。
+
+![SAM 3 LAN Studio 初始界面：模型在线，左侧为图片上传画布，右侧为分割提示和导出面板](examples/workspace.png)
+
+### 图片分割 · 文字和框选
+
+![用文字分别选中托盘和按钮帽，再框选完整组件并导出透明 PNG](examples/demo.gif)
+
+动图末尾的棋盘格展示了导出 PNG 的局部透明效果。[查看静态截图](examples/button-preview.png)
+
+[实拍原图](examples/tray.jpg) 中有两个红色物体。输入 `red plastic tray` 可选中左侧托盘；输入 `red button` 选中右侧按钮帽。要保留底座，请把整个组件框进去。
+
+| 文字：`red button` | 框选：包含底座 |
+|---|---|
+| ![按钮帽](examples/button-detail.png) | ![完整组件](examples/box-detail.png) |
+
+[内置示例](frontend/public/sample.png) · [多目标分割](examples/result.png) · [透明 PNG](examples/cutout.png)
+
 ### 示例一：双圆目标跟踪
 
 这段[双圆运动视频](frontend/public/circles.mp4)由程序生成。输入 `circle`，SAM 3 会检测并持续跟踪两个圆。观察它们移动时各自的编号如何保持不变。
@@ -25,20 +45,6 @@
 ![镜头移动时，两个瓶子的遮罩和检测框跟随瓶身移动并改变大小](examples/bottle-tracking.gif)
 
 左侧为原始视频，右侧为 SAM 3 实际跟踪结果。
-
-### 图片分割 · 文字和框选
-
-![用文字分别选中托盘和按钮帽，再框选完整组件并导出透明 PNG](examples/demo.gif)
-
-动图末尾的棋盘格展示了导出 PNG 的局部透明效果。[查看静态截图](examples/button-preview.png)
-
-[实拍原图](examples/tray.jpg) 中有两个红色物体。输入 `red plastic tray` 可选中左侧托盘；输入 `red button` 选中右侧按钮帽。要保留底座，请把整个组件框进去。
-
-| 文字：`red button` | 框选：包含底座 |
-|---|---|
-| ![按钮帽](examples/button-detail.png) | ![完整组件](examples/box-detail.png) |
-
-[内置示例](frontend/public/sample.png) · [多目标分割](examples/result.png) · [透明 PNG](examples/cutout.png)
 
 ## 显卡要求与自动精度选择
 

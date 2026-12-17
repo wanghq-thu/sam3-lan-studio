@@ -12,6 +12,26 @@ In a browser, drop in an image and use text, positive and negative points, or a 
 
 This is an unofficial project, not affiliated with Meta. SAM 3 responds to prompts rather than listing every object category automatically.
 
+## Workspace overview
+
+The workspace opens in **图片分割** (Image segmentation). Select **视频跟踪** (Video tracking) at the top to switch modes without leaving the page.
+
+![SAM 3 LAN Studio with the model online, an empty image canvas on the left, and prompt and export controls on the right](examples/workspace.png)
+
+### Image segmentation · Text vs. box prompts
+
+![Select the tray and button cap with text, then draw a box around the entire assembly and export a transparent PNG](examples/demo.gif)
+
+The checkerboard at the end highlights transparency in a cropped view of the exported PNG. [View a still image](examples/button-preview.png).
+
+The [original photo](examples/tray.jpg) contains two red objects. Use `red plastic tray` for the tray on the left or `red button` for the cap on the right. To include the base, draw a box around the entire assembly.
+
+| Text: `red button` | Box: include the base |
+|---|---|
+| ![Button cap](examples/button-detail.png) | ![Complete assembly](examples/box-detail.png) |
+
+[Built-in sample](frontend/public/sample.png) · [Multiple instances](examples/result.png) · [Transparent PNG](examples/cutout.png)
+
 ### Example 1: Tracking two moving circles
 
 We used a script to create the [two-circle video](frontend/public/circles.mp4). Enter `circle` to have SAM 3 detect and track both circles. Watch how each circle keeps its ID as it moves.
@@ -27,20 +47,6 @@ We filmed this clip with a phone. With the prompt `bottle`, SAM 3 detects and tr
 ![Masks and bounding boxes follow the bottles and change size as the camera moves](examples/bottle-tracking.gif)
 
 Left: original video. Right: actual SAM 3 tracking output.
-
-### Image segmentation · Text vs. box prompts
-
-![Select the tray and button cap with text, then draw a box around the entire assembly and export a transparent PNG](examples/demo.gif)
-
-The checkerboard at the end highlights transparency in a cropped view of the exported PNG. [View a still image](examples/button-preview.png).
-
-The [original photo](examples/tray.jpg) contains two red objects. Use `red plastic tray` for the tray on the left or `red button` for the cap on the right. To include the base, draw a box around the entire assembly.
-
-| Text: `red button` | Box: include the base |
-|---|---|
-| ![Button cap](examples/button-detail.png) | ![Complete assembly](examples/box-detail.png) |
-
-[Built-in sample](frontend/public/sample.png) · [Multiple instances](examples/result.png) · [Transparent PNG](examples/cutout.png)
 
 ## GPU requirements and automatic precision
 
